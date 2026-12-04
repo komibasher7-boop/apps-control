@@ -240,7 +240,7 @@
     "gplay_monthly_id": "remove_ads_monthly"
   },
   "com.komibasher.videosaver": {
-    "is_blocked": false,
+    "is_blocked": true,
     "block_message": "تم إيقاف التطبيق مؤقتاً للصيانة. نعود قريباً!",
     "force_update": false,
     "latest_version_code": 3,
