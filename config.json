@@ -120,7 +120,7 @@
     "gplay_monthly_id": "remove_ads_monthly"
   },
   "com.komibasher.parlons": {
-    "is_blocked": true,
+    "is_blocked": false,
     "block_message": "تم إيقاف التطبيق مؤقتاً للصيانة. نعود قريباً!",
     "force_update": true,
     "latest_version_code": 5,
