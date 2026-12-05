@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>KoraCast — Universal TV Receiver</title>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js" defer></script>
+<style>
+  :root {
+    --bg: #040c10;
+    --card: rgba(11, 27, 36, 0.88);
+    --border: rgba(56, 189, 248, 0.22);
+    --accent: #10b981;
+    --cyan: #38bdf8;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: radial-gradient(circle at 20% 20%, #092427 0%, #040c10 60%, #020609 100%);
+    color: var(--text);
+    font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  }
+  #stage {
+    position: fixed; inset: 0; width: 100vw; height: 100vh;
+    background: #000; display: flex; align-items: center; justify-content: center;
+  }
+  #videoPlayer, #webrtcPlayer, #mjpegView, #photoView {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    object-fit: contain; display: none; background: #000;
+    transition: transform 0.25s ease;
+  }
+  #idleOverlay {
+    position: fixed; inset: 0; z-index: 20;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 24px; text-align: center;
+    background: radial-gradient(circle at 50% 30%, rgba(16,185,129,0.16), rgba(4,12,16,0.96) 65%);
+  }
+  .brand-badge {
+    display: inline-flex; align-items: center; gap: 10px;
+    padding: 8px 18px; border-radius: 999px;
+    background: rgba(16,185,129,0.14); border: 1px solid rgba(16,185,129,0.45);
+    color: #34d399; font-weight: 700; font-size: 14px; margin-bottom: 18px;
+  }
+  .dot {
+    width: 10px; height: 10px; border-radius: 50%; background: #10b981;
+    box-shadow: 0 0 12px #10b981; animation: pulse 1.5s infinite;
+  }
+  @keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:.4;transform:scale(1.35)} }
+  h1 { font-size: clamp(26px, 5vw, 46px); font-weight: 800; letter-spacing: -0.5px; margin-bottom: 10px; }
+  .sub { color: var(--muted); font-size: clamp(14px, 2.2vw, 18px); max-width: 560px; line-height: 1.6; }
+  .connect-box {
+    margin-top: 26px; background: var(--card); border: 1px solid var(--border);
+    border-radius: 22px; padding: 22px; width: min(440px, 92vw);
+    box-shadow: 0 24px 60px rgba(0,0,0,0.45);
+  }
+  .room-row { display: flex; gap: 10px; margin-top: 12px; }
+  input.room-input {
+    flex: 1; background: rgba(2,6,12,0.85); border: 2px solid var(--border);
+    border-radius: 14px; color: #fff; font-size: 26px; font-weight: 800;
+    letter-spacing: 6px; text-align: center; padding: 12px; outline: none;
+    direction: ltr;
+  }
+  input.room-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(16,185,129,0.25); }
+  button.btn {
+    border: none; border-radius: 14px; padding: 12px 20px; font-weight: 800; font-size: 16px;
+    background: linear-gradient(135deg, #10b981, #0ea5e9); color: #021310;
+    cursor: pointer; transition: transform .15s ease;
+  }
+  button.btn:hover, button.btn:focus { transform: scale(1.03); outline: 2px solid #fff; }
+  #privacyCurtain {
+    position: fixed; inset: 0; z-index: 35; display: none;
+    flex-direction: column; align-items: center; justify-content: center;
+    background: radial-gradient(circle at 50% 40%, #0b2632, #03090e 70%);
+    text-align: center; padding: 32px;
+  }
+  .shield-icon {
+    width: 84px; height: 84px; border-radius: 24px;
+    background: rgba(56,189,248,0.14); border: 1px solid rgba(56,189,248,0.45);
+    display: flex; align-items: center; justify-content: center; font-size: 40px; margin-bottom: 18px;
+  }
+  #scoreboard {
+    position: fixed; top: 20px; left: 50%; transform: translateX(-50%); z-index: 30;
+    display: none; align-items: center; gap: 16px;
+    background: rgba(5, 16, 22, 0.86); backdrop-filter: blur(12px);
+    border: 1px solid rgba(16,185,129,0.5); border-radius: 16px;
+    padding: 10px 22px; box-shadow: 0 12px 32px rgba(0,0,0,0.5); direction: ltr;
+  }
+  .team { font-weight: 800; font-size: 18px; color: #f8fafc; }
+  .score {
+    background: linear-gradient(135deg, #10b981, #059669); color: #021310;
+    font-weight: 900; font-size: 22px; padding: 4px 14px; border-radius: 10px;
+  }
+  .minute { color: #38bdf8; font-weight: 700; font-size: 14px; }
+  #hudBar {
+    position: fixed; bottom: 18px; left: 18px; right: 18px; z-index: 25;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    background: rgba(4, 12, 18, 0.72); backdrop-filter: blur(10px);
+    border: 1px solid rgba(255,255,255,0.12); border-radius: 16px;
+    padding: 10px 16px; opacity: 0; transition: opacity 0.3s ease;
+  }
+  body.show-hud #hudBar, #hudBar:hover { opacity: 1; }
+  .hud-pill {
+    display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: #cbd5e1;
+  }
+  .hud-btn {
+    background: rgba(255,255,255,0.12); color: #fff; border: 1px solid rgba(255,255,255,0.2);
+    border-radius: 10px; padding: 8px 14px; font-weight: 700; cursor: pointer; font-size: 13px;
+  }
+  .hud-btn:hover { background: rgba(16,185,129,0.35); }
+  #toast {
+    position: fixed; top: 22px; right: 22px; z-index: 50;
+    background: rgba(16,185,129,0.92); color: #031510; font-weight: 800;
+    padding: 10px 18px; border-radius: 12px; font-size: 14px;
+    opacity: 0; transform: translateY(-10px); transition: all 0.25s ease; pointer-events: none;
+  }
+  #toast.show { opacity: 1; transform: translateY(0); }
+</style>
+</head>
+<body class="show-hud">
+<div id="stage">
+  <video id="videoPlayer" playsinline autoplay controls></video>
+  <video id="webrtcPlayer" playsinline autoplay muted></video>
+  <img id="mjpegView" alt="Live Screen" />
+  <img id="photoView" alt="Shared Photo" />
+</div>
+
+<div id="scoreboard">
+  <span class="team" id="sbHome">HOME</span>
+  <span class="score" id="sbScore">0 - 0</span>
+  <span class="team" id="sbAway">AWAY</span>
+  <span class="minute" id="sbMin">LIVE</span>
+</div>
+
+<div id="privacyCurtain">
+  <div class="shield-icon">🛡️</div>
+  <h1>الوضع الخاص مفعّل</h1>
+  <p class="sub">تم إخفاء شاشة الهاتف مؤقتاً لحماية خصوصيتك. سيعود البث فور إلغاء وضع الخفاء من الهاتف.</p>
+</div>
+
+<div id="idleOverlay">
+  <div class="brand-badge"><span class="dot"></span> KoraCast Universal Receiver</div>
+  <h1 id="idleTitle">جاهز لاستقبال البث المباشر</h1>
+  <p class="sub" id="idleSub">شاهد مباريات كرة القدم، مشاركة الشاشة الحية، والفيديوهات على أي تلفاز أو هاتف آخر — يعمل على الواي فاي وبيانات الهاتف 4G/5G.</p>
+
+  <div class="connect-box" id="cloudBox" style="display:none">
+    <div style="font-size:14px;color:#94a3b8;font-weight:700">أدخل كود الغرفة (6 أرقام) من تطبيق KoraCast</div>
+    <div class="room-row">
+      <input id="roomInput" class="room-input" maxlength="6" inputmode="numeric" placeholder="000000" value="" />
+      <button class="btn" id="connectBtn">اتصال</button>
+    </div>
+    <div id="cloudStatus" style="margin-top:12px;font-size:13px;color:#38bdf8">في انتظار كود الغرفة...</div>
+  </div>
+</div>
+
+<div id="hudBar">
+  <div class="hud-pill"><span class="dot"></span> <span id="hudTitle">KoraCast Ready</span></div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap">
+    <button class="hud-btn" id="btnUnmute">🔊 صوت</button>
+    <button class="hud-btn" id="btnFit">⛶ أبعاد</button>
+    <button class="hud-btn" id="btnFull">📺 ملء الشاشة</button>
+  </div>
+</div>
+<div id="toast"></div>
+
+<script>
+(function() {
+  const MODE = "cloud";
+  const urlParams = new URLSearchParams(location.search);
+  const initialRoom = urlParams.get("room") || "";
+  const peerId = "tv-" + Math.random().toString(36).slice(2, 10);
+  const deviceLabel = /Tizen|Web0S|SMART-TV|Android TV|BRAVIA|AFT/i.test(navigator.userAgent)
+    ? "Smart TV" : (/Android|iPhone|iPad/i.test(navigator.userAgent) ? "Mobile Phone" : "Web Display");
+
+  const videoEl = document.getElementById("videoPlayer");
+  const rtcEl = document.getElementById("webrtcPlayer");
+  const mjpegEl = document.getElementById("mjpegView");
+  const photoEl = document.getElementById("photoView");
+  const idleOverlay = document.getElementById("idleOverlay");
+  const privacyCurtain = document.getElementById("privacyCurtain");
+  const cloudBox = document.getElementById("cloudBox");
+  const cloudStatus = document.getElementById("cloudStatus");
+  const roomInput = document.getElementById("roomInput");
+  const hudTitle = document.getElementById("hudTitle");
+  const toastEl = document.getElementById("toast");
+
+  let hls = null;
+  let currentUrl = "";
+  let currentType = "idle";
+  let currentAspect = "contain";
+  let currentRotation = 0;
+  let hudTimer = null;
+  let activeTopic = "";
+  let cloudReader = null;
+  let pc = null;
+  let hbInterval = null;
+
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add("show");
+    clearTimeout(toastEl._t);
+    toastEl._t = setTimeout(() => toastEl.classList.remove("show"), 2600);
+  }
+
+  function pingHud() {
+    document.body.classList.add("show-hud");
+    clearTimeout(hudTimer);
+    hudTimer = setTimeout(() => {
+      if (currentType !== "idle") document.body.classList.remove("show-hud");
+    }, 4500);
+  }
+  ["mousemove","keydown","touchstart","click"].forEach(ev => window.addEventListener(ev, pingHud));
+
+  document.getElementById("btnFull").onclick = () => {
+    const el = document.documentElement;
+    if (!document.fullscreenElement) (el.requestFullscreen || el.webkitRequestFullscreen || (() => {})).call(el);
+    else (document.exitFullscreen || (() => {})).call(document);
+  };
+  document.getElementById("btnUnmute").onclick = () => {
+    videoEl.muted = false; rtcEl.muted = false;
+    videoEl.play().catch(()=>{}); rtcEl.play().catch(()=>{});
+    showToast("تم تفعيل الصوت");
+  };
+  document.getElementById("btnFit").onclick = () => {
+    const modes = ["contain","cover","fill"];
+    applyAspect(modes[(modes.indexOf(currentAspect) + 1) % modes.length]);
+    showToast("الأبعاد: " + currentAspect);
+  };
+
+  function applyAspect(fit) {
+    currentAspect = fit || "contain";
+    [videoEl, rtcEl, mjpegEl, photoEl].forEach(el => { el.style.objectFit = currentAspect; });
+  }
+  function applyRotation(deg) {
+    currentRotation = deg || 0;
+    const t = currentRotation ? ("rotate(" + currentRotation + "deg)") : "none";
+    [videoEl, rtcEl, mjpegEl, photoEl].forEach(el => { el.style.transform = t; });
+  }
+  function applyScoreboard(sb) {
+    const box = document.getElementById("scoreboard");
+    if (!sb || !sb.enabled) { box.style.display = "none"; return; }
+    document.getElementById("sbHome").textContent = sb.homeTeam || "HOME";
+    document.getElementById("sbAway").textContent = sb.awayTeam || "AWAY";
+    document.getElementById("sbScore").textContent = (sb.homeScore ?? 0) + " - " + (sb.awayScore ?? 0);
+    document.getElementById("sbMin").textContent = sb.matchMinute || "LIVE";
+    box.style.display = "flex";
+  }
+
+  function hideAllMedia() {
+    videoEl.style.display = "none";
+    rtcEl.style.display = "none";
+    mjpegEl.style.display = "none";
+    photoEl.style.display = "none";
+  }
+
+  function stopVideo() {
+    if (hls) { try { hls.destroy(); } catch(e){} hls = null; }
+    try { videoEl.pause(); videoEl.removeAttribute("src"); videoEl.load(); } catch(e){}
+  }
+
+  function playMediaUrl(url, title, subtitleUrl) {
+    if (!url) return;
+    if (currentUrl === url && currentType === "video") return;
+    currentUrl = url; currentType = "video";
+    hideAllMedia();
+    idleOverlay.style.display = "none";
+    videoEl.style.display = "block";
+    hudTitle.textContent = title || "Live Match";
+    stopVideo();
+
+    // Subtitle track if present
+    Array.from(videoEl.querySelectorAll("track")).forEach(t => t.remove());
+    if (subtitleUrl) {
+      const tr = document.createElement("track");
+      tr.kind = "subtitles"; tr.label = "Subtitles"; tr.srclang = "ar";
+      tr.src = subtitleUrl; tr.default = true;
+      videoEl.appendChild(tr);
+    }
+
+    const isHls = /\.m3u8(\?|$)/i.test(url) || url.includes("/proxy?") && url.toLowerCase().includes("m3u8");
+    if (isHls && window.Hls && window.Hls.isSupported()) {
+      hls = new Hls({ enableWorker: true, lowLatencyMode: true, backBufferLength: 30 });
+      hls.loadSource(url);
+      hls.attachMedia(videoEl);
+      hls.on(Hls.Events.MANIFEST_PARSED, () => videoEl.play().catch(() => { videoEl.muted = true; videoEl.play().catch(()=>{}); }));
+      hls.on(Hls.Events.ERROR, (_, data) => {
+        if (data.fatal) {
+          if (data.type === Hls.ErrorTypes.NETWORK_ERROR) hls.startLoad();
+          else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError();
+        }
+      });
+    } else {
+      videoEl.src = url;
+      videoEl.play().catch(() => { videoEl.muted = true; videoEl.play().catch(()=>{}); });
+    }
+    showToast("جاري تشغيل: " + (title || "البث المباشر"));
+  }
+
+  function startLocalMjpeg(title) {
+    if (currentType === "mjpeg") return;
+    stopVideo();
+    currentType = "mjpeg"; currentUrl = "/screen.mjpeg";
+    hideAllMedia();
+    idleOverlay.style.display = "none";
+    mjpegEl.style.display = "block";
+    mjpegEl.src = "/screen.mjpeg?t=" + Date.now();
+    hudTitle.textContent = title || "Live Screen Mirror";
+  }
+
+  function showPhoto(url, title) {
+    if (currentType === "photo" && currentUrl === url) return;
+    stopVideo();
+    currentType = "photo"; currentUrl = url;
+    hideAllMedia();
+    idleOverlay.style.display = "none";
+    photoEl.style.display = "block";
+    photoEl.src = url;
+    hudTitle.textContent = title || "Photo Cast";
+  }
+
+  function setIdle() {
+    if (currentType === "idle") return;
+    stopVideo();
+    mjpegEl.removeAttribute("src");
+    currentType = "idle"; currentUrl = "";
+    hideAllMedia();
+    idleOverlay.style.display = "flex";
+    hudTitle.textContent = "KoraCast Ready";
+  }
+
+  function applyRemoteState(st) {
+    if (!st) return;
+    privacyCurtain.style.display = st.privacyShield ? "flex" : "none";
+    applyAspect(st.aspectMode);
+    applyRotation(st.rotationDeg);
+    applyScoreboard(st.scoreboard);
+
+    if (typeof st.volume === "number") {
+      const v = Math.max(0, Math.min(1, st.volume / 100));
+      videoEl.volume = v; rtcEl.volume = v;
+    }
+    if (typeof st.muted === "boolean") {
+      videoEl.muted = st.muted;
+      if (rtcEl.srcObject) rtcEl.muted = st.muted;
+    }
+
+    if (st.mediaType === "screen") {
+      if (MODE === "local") startLocalMjpeg(st.title);
+      else startWebRtcViewer();
+    } else if (st.mediaType === "live" || st.mediaType === "local_video" || st.mediaType === "local_audio") {
+      const target = (MODE === "local" && st.localMediaUrl) ? st.localMediaUrl : st.streamUrl;
+      const sub = (MODE === "local" && st.subtitlePath) ? st.subtitlePath : "";
+      if (target) playMediaUrl(target, st.title, sub);
+      if (st.isPlaying === false && !videoEl.paused) videoEl.pause();
+      if (st.isPlaying === true && videoEl.paused && videoEl.src) videoEl.play().catch(()=>{});
+    } else if (st.mediaType === "local_image") {
+      const imgUrl = (MODE === "local" && st.localMediaUrl) ? st.localMediaUrl : st.streamUrl;
+      if (imgUrl) showPhoto(imgUrl, st.title);
+    } else if (st.mediaType === "idle") {
+      setIdle();
+    }
+  }
+
+  function handleCommand(cmd) {
+    if (!cmd || !cmd.action) return;
+    switch (cmd.action) {
+      case "play": videoEl.play().catch(()=>{}); break;
+      case "pause": videoEl.pause(); break;
+      case "seek":
+        if (!isNaN(videoEl.currentTime)) videoEl.currentTime = Math.max(0, videoEl.currentTime + (cmd.deltaSec || 0));
+        showToast((cmd.deltaSec > 0 ? "+" : "") + cmd.deltaSec + "s");
+        break;
+      case "volume":
+        videoEl.volume = Math.max(0, Math.min(1, (cmd.value ?? 85) / 100));
+        break;
+      case "mute":
+        videoEl.muted = !!cmd.value; rtcEl.muted = !!cmd.value;
+        break;
+      case "privacy":
+        privacyCurtain.style.display = cmd.value ? "flex" : "none";
+        break;
+      case "aspect": applyAspect(cmd.value); break;
+      case "rotate": applyRotation(cmd.value); break;
+      case "scoreboard": applyScoreboard(cmd.scoreboard); break;
+      case "cast":
+        applyRemoteState(cmd.state);
+        break;
+      case "stop":
+        closeWebRtc(); setIdle();
+        break;
+    }
+  }
+
+  // ---------- LOCAL POLLING MODE ----------
+  if (MODE === "local") {
+    let lastCmdSeq = 0;
+    async function pollLocal() {
+      try {
+        const res = await fetch("/api/state?peer=" + encodeURIComponent(peerId) + "&name=" + encodeURIComponent(deviceLabel), { cache: "no-store" });
+        if (res.ok) {
+          const data = await res.json();
+          applyRemoteState(data);
+          if (data.lastCommand && data.lastCommand.seq > lastCmdSeq) {
+            lastCmdSeq = data.lastCommand.seq;
+            handleCommand(data.lastCommand);
+          }
+        }
+      } catch(e) {}
+      setTimeout(pollLocal, 900);
+    }
+    pollLocal();
+    return;
+  }
+
+  // ---------- CLOUD 4G/5G + WEBRTC MODE ----------
+  cloudBox.style.display = "block";
+
+  async function sha256Hex(text) {
+    if (window.crypto && crypto.subtle) {
+      const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+      return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("");
+    }
+    // Pure JS SHA-256 fallback for older HTTP Smart TV browsers
+    const K=[1116352408,1899447441,3049323471,3921009573,961987163,1508970993,2453635748,2870763221,3624381080,310598401,607225278,1426881987,1925078388,2162078206,2614888103,3248222580,3835390401,4022224774,264347078,604807628,770255983,1249150122,1555081692,1996064986,2554220882,2821834349,2952996808,3210313671,3336571891,3584528711,113926993,338241895,666307205,773529912,1294757372,1396182291,1695183700,1986661051,2177026350,2456956037,2730485921,2820302411,3259730800,3345764771,3516065817,3600352804,4094571909,275423344,430227734,506948616,659060556,883997877,958139571,1322822218,1537002063,1747873779,1955562222,2024104815,2227730452,2361852424,2428436474,2756734187,3204031479,3329325298];
+    const r=(n,x)=>(x>>>n)|(x<<(32-n));
+    const b=[]; for(let i=0;i<text.length;i++) b.push(text.charCodeAt(i));
+    const l=b.length*8; b.push(0x80); while((b.length%64)!==56) b.push(0);
+    for(let i=7;i>=0;i--) b.push((l/(2**(i*8)))&255);
+    let H=[1779033703,3144134277,1013904242,2773480762,1359893119,2600822924,528734635,1541459225];
+    for(let i=0;i<b.length;i+=64){
+      const W=new Array(64);
+      for(let t=0;t<16;t++) W[t]=(b[i+t*4]<<24)|(b[i+t*4+1]<<16)|(b[i+t*4+2]<<8)|b[i+t*4+3];
+      for(let t=16;t<64;t++){const s0=r(7,W[t-15])^r(18,W[t-15])^(W[t-15]>>>3);const s1=r(17,W[t-2])^r(19,W[t-2])^(W[t-2]>>>10);W[t]=(W[t-16]+s0+W[t-7]+s1)|0;}
+      let [a,bb,c,d,e,f,g,h]=H;
+      for(let t=0;t<64;t++){const S1=r(6,e)^r(11,e)^r(25,e),ch=(e&f)^((~e)&g),t1=(h+S1+ch+K[t]+W[t])|0,S0=r(2,a)^r(13,a)^r(22,a),maj=(a&bb)^(a&c)^(bb&c),t2=(S0+maj)|0;h=g;g=f;f=e;e=(d+t1)|0;d=c;c=bb;bb=a;a=(t1+t2)|0;}
+      H=[(H[0]+a)|0,(H[1]+bb)|0,(H[2]+c)|0,(H[3]+d)|0,(H[4]+e)|0,(H[5]+f)|0,(H[6]+g)|0,(H[7]+h)|0];
+    }
+    return H.map(v=>(v>>>0).toString(16).padStart(8,"0")).join("");
+  }
+
+  async function publishSignal(payload) {
+    if (!activeTopic) return;
+    try {
+      await fetch("https://ntfy.sh/" + activeTopic, {
+        method: "POST",
+        body: JSON.stringify(Object.assign({ from: peerId, device: deviceLabel, ts: Date.now() }, payload))
+      });
+    } catch(e) {}
+  }
+
+  function closeWebRtc() {
+    if (pc) { try { pc.close(); } catch(e){} pc = null; }
+    rtcEl.srcObject = null;
+  }
+
+  function startWebRtcViewer() {
+    if (pc && (pc.connectionState === "connected" || pc.connectionState === "connecting")) return;
+    closeWebRtc();
+    currentType = "webrtc";
+    cloudStatus.textContent = "جاري ربط البث المباشر للشاشة (WebRTC)...";
+    publishSignal({ type: "webrtc-join" });
+  }
+
+  async function handleWebRtcOffer(msg) {
+    if (msg.target && msg.target !== peerId) return;
+    closeWebRtc();
+    pc = new RTCPeerConnection({
+      iceServers: [
+        { urls: "stun:stun.l.google.com:19302" },
+        { urls: "stun:stun1.l.google.com:19302" },
+        { urls: "stun:stun.cloudflare.com:3478" }
+      ]
+    });
+    pc.ontrack = (ev) => {
+      stopVideo();
+      hideAllMedia();
+      idleOverlay.style.display = "none";
+      rtcEl.style.display = "block";
+      rtcEl.srcObject = ev.streams[0] || new MediaStream([ev.track]);
+      rtcEl.play().catch(()=>{});
+      hudTitle.textContent = "Live Screen (4G/5G WebRTC)";
+      showToast("تم الاتصال بالبث المباشر للشاشة!");
+    };
+    pc.onicecandidate = (ev) => {
+      if (ev.candidate) {
+        publishSignal({
+          type: "webrtc-ice",
+          target: "host",
+          sdpMid: ev.candidate.sdpMid,
+          sdpMLineIndex: ev.candidate.sdpMLineIndex,
+          candidate: ev.candidate.candidate
+        });
+      }
+    };
+    await pc.setRemoteDescription({ type: "offer", sdp: msg.sdp });
+    const answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
+    await publishSignal({ type: "webrtc-answer", target: "host", sdp: answer.sdp });
+  }
+
+  async function connectCloudRoom(code) {
+    const clean = (code || "").replace(/\D/g, "").slice(0, 6);
+    if (clean.length !== 6) { cloudStatus.textContent = "الرجاء إدخال 6 أرقام صحيحة"; return; }
+    if (cloudReader) { try { cloudReader.abort(); } catch(e){} }
+    clearInterval(hbInterval);
+    const hex = await sha256Hex("koracast-v1-room-" + clean);
+    activeTopic = "koracast-" + hex.slice(0, 20);
+    cloudStatus.textContent = "متصل بالغرفة " + clean + " — في انتظار البث من الهاتف...";
+    showToast("تم الاتصال بالغرفة " + clean);
+
+    const ctrl = new AbortController();
+    cloudReader = ctrl;
+    publishSignal({ type: "hello" });
+    hbInterval = setInterval(() => publishSignal({ type: "hello" }), 18000);
+
+    try {
+      const resp = await fetch("https://ntfy.sh/" + activeTopic + "/json?since=15s", { signal: ctrl.signal });
+      const reader = resp.body.getReader();
+      const dec = new TextDecoder();
+      let buf = "";
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let nl;
+        while ((nl = buf.indexOf("\n")) >= 0) {
+          const line = buf.slice(0, nl).trim();
+          buf = buf.slice(nl + 1);
+          if (!line) continue;
+          try {
+            const env = JSON.parse(line);
+            if (env.event !== "message" || !env.message) continue;
+            const msg = JSON.parse(env.message);
+            if (msg.from === peerId) continue;
+            if (msg.type === "state") applyRemoteState(msg.state);
+            else if (msg.type === "cmd") handleCommand(msg);
+            else if (msg.type === "webrtc-offer") await handleWebRtcOffer(msg);
+            else if (msg.type === "webrtc-ice" && msg.target === peerId && pc) {
+              pc.addIceCandidate({ sdpMid: msg.sdpMid, sdpMLineIndex: msg.sdpMLineIndex, candidate: msg.candidate }).catch(()=>{});
+            }
+          } catch(e) {}
+        }
+      }
+    } catch(e) {
+      if (!ctrl.signal.aborted) {
+        cloudStatus.textContent = "إعادة الاتصال السحابي...";
+        setTimeout(() => connectCloudRoom(clean), 2500);
+      }
+    }
+  }
+
+  document.getElementById("connectBtn").onclick = () => connectCloudRoom(roomInput.value);
+  roomInput.addEventListener("keydown", (e) => { if (e.key === "Enter") connectCloudRoom(roomInput.value); });
+  if (initialRoom && initialRoom.length === 6) {
+    roomInput.value = initialRoom;
+    connectCloudRoom(initialRoom);
+  }
+})();
+</script>
+</body>
+</html>
