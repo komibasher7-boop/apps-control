@@ -430,5 +430,16 @@
     "unlock_code": "",
     "gplay_yearly_id": "remove_ads_yearly",
     "gplay_monthly_id": "remove_ads_monthly"
+  },
+  "com.komibasher.docuscanpro": {
+    "name": "DocuScanPro",
+    "blocked": false,
+    "block_message": "",
+    "force_update": false,
+    "latest_version_code": 1,
+    "update_url": "https://github.com/komibasher7-boop/MyApps/releases/download/DocuScanPro-latest/DocuScanPro.apk",
+    "ads_enabled": false,
+    "use_google_play_billing": false,
+    "announcement": ""
   }
 }
