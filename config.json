@@ -387,7 +387,7 @@
     "is_blocked": false,
     "block_message": "تم إيقاف التطبيق مؤقتاً للصيانة. نعود قريباً!",
     "force_update": false,
-    "latest_version_code": 2,
+    "latest_version_code": 3,
     "update_message": "يتوفر تحديث جديد مهم يحسّن الأداء ويضيف ميزات جديدة.",
     "apk_url": "https://github.com/Komibasher7-boop/MyApps/releases/download/MentorX-latest/MentorX.apk",
     "announcement_id": "",
